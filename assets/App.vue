@@ -3,6 +3,16 @@
     <progress v-if="uploadProgress !== null" :value="uploadProgress" max="100"></progress>
     <UploadPopup v-model="showUploadPopup" @upload="onUploadClicked" @createFolder="createFolder"></UploadPopup>
     <div v-if="toast" class="toast">{{ toast }}</div>
+    <div v-if="needLogin" class="login-mask">
+      <div class="login-card">
+        <span class="brand-logo login-logo">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19a4.5 4.5 0 0 0 .42-8.98 6 6 0 0 0-11.7 1.62A4 4 0 0 0 7 19h10.5z"/></svg>
+        </span>
+        <h2>云盘 R2</h2>
+        <p>这是私有网盘，登录后才能查看文件</p>
+        <a class="btn btn-primary login-btn" href="/api/login">登录</a>
+      </div>
+    </div>
 
     <header class="topbar">
       <div class="brand">
@@ -278,6 +288,7 @@ export default {
     previewText: "",
     previewRows: [],
     previewLoading: false,
+    needLogin: false,
   }),
 
   computed: {
@@ -509,7 +520,11 @@ export default {
       this.folders = [];
       this.loading = true;
       fetch(`/api/children/${this.cwd}`)
-        .then((res) => res.json())
+        .then((res) => {
+          if (res.status === 401) { this.needLogin = true; this.loading = false; throw new Error("unauthorized"); }
+          this.needLogin = false;
+          return res.json();
+        })
         .then((files) => {
           this.files = files.value;
           if (this.order) {
@@ -522,7 +537,8 @@ export default {
           this.folders = files.folders;
           this.loading = false;
           this.fetchUsage();
-        });
+        })
+        .catch(() => {});
     },
 
     formatSize(size) {
@@ -969,4 +985,11 @@ export default {
 .preview-table { border-collapse: collapse; font-size: 13px; }
 .preview-table td { border: 1px solid var(--border); padding: 6px 10px; white-space: nowrap; }
 .preview-table tr:first-child td { font-weight: 600; background: var(--accent-soft); }
+
+.login-mask { position: fixed; inset: 0; z-index: 60; background: var(--bg); display: flex; align-items: center; justify-content: center; padding: 18px; }
+.login-card { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; box-shadow: var(--shadow); padding: 36px 40px; text-align: center; max-width: 340px; width: 100%; }
+.login-logo { width: 52px; height: 52px; border-radius: 15px; margin: 0 auto 14px; }
+.login-card h2 { margin: 0 0 8px; font-size: 19px; }
+.login-card p { color: var(--muted); font-size: 13.5px; margin: 0 0 22px; }
+.login-btn { width: 100%; justify-content: center; padding: 12px 0; font-size: 15px; }
 </style>

@@ -1,8 +1,10 @@
 import { notFound, parseBucketPath } from "@/utils/bucket";
+import { isAuthed, unauthorized } from "@/utils/share";
 
 export async function onRequestGet(context) {
   try {
     const [bucket, path] = parseBucketPath(context);
+    if (!isAuthed(context)) return unauthorized();
     const prefix = path && `${path}/`;
     if (!bucket || prefix.startsWith("_$flaredrive$/")) return notFound();
 

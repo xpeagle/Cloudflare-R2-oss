@@ -1,10 +1,12 @@
 import { notFound, parseBucketPath } from "@/utils/bucket";
+import { isAuthed, unauthorized } from "@/utils/share";
 
 // Returns total bucket usage plus per-folder aggregates (count + bytes),
 // so the UI can show a storage bar and folder sizes.
 export async function onRequestGet(context) {
   try {
     const [bucket] = parseBucketPath(context);
+    if (!isAuthed(context)) return unauthorized();
     if (!bucket) return notFound();
 
     let totalSize = 0;
