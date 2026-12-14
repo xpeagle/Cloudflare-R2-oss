@@ -68,9 +68,13 @@
         <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12m0 0 4-4m-4 4-4-4"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
         下载
       </button>
-      <button class="btn" :disabled="selected.size !== 1" @click="shareSelected">
+      <button class="btn" :disabled="selected.size !== 1" @click="openShareDialog">
         <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="6" cy="12" r="2.5"/><circle cx="17" cy="5.5" r="2.5"/><circle cx="17" cy="18.5" r="2.5"/><path d="m8.2 10.8 6.6-4M8.2 13.2l6.6 4"/></svg>
         分享
+      </button>
+      <button class="btn" @click="openMyShares">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+        我的分享
       </button>
       <button class="btn btn-danger" :disabled="!selected.size" @click="deleteSelected">
         <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2m3 0-1 13a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1L6 7"/></svg>
@@ -126,6 +130,53 @@
       <small v-if="!search">点击「上传」或把文件拖到页面上即可上传</small>
     </div>
 
+
+    <Dialog v-model="showShareDialog">
+      <div class="share-box">
+        <h3>分享「{{ shareTargetName }}」</h3>
+        <template v-if="!createdShare">
+          <label class="share-label">有效期</label>
+          <div class="share-expiry">
+            <button v-for="opt in [{d:1,t:'1 天'},{d:7,t:'7 天'},{d:30,t:'30 天'},{d:0,t:'永久'}]" :key="opt.d"
+              :class="{ active: shareDays === opt.d }" @click="shareDays = opt.d">{{ opt.t }}</button>
+          </div>
+          <button class="btn btn-primary share-create" :disabled="shareBusy" @click="createShare">
+            {{ shareBusy ? '生成中…' : '生成分享链接' }}
+          </button>
+        </template>
+        <template v-else>
+          <label class="share-label">分享链接</label>
+          <div class="share-row"><input readonly :value="createdShare.url" @focus="$event.target.select()" />
+            <button class="btn" @click="copyText(createdShare.url)">复制</button></div>
+          <label class="share-label">提取码</label>
+          <div class="share-row"><input readonly :value="createdShare.code" class="share-code" @focus="$event.target.select()" />
+            <button class="btn" @click="copyText(createdShare.code)">复制</button></div>
+          <button class="btn btn-primary share-create" @click="copyText(`链接：${createdShare.url} 提取码：${createdShare.code}`)">
+            复制链接+提取码（发给朋友）
+          </button>
+        </template>
+      </div>
+    </Dialog>
+
+    <Dialog v-model="showMyShares">
+      <div class="share-box share-list-box">
+        <h3>我的分享</h3>
+        <div v-if="mySharesLoading" class="share-empty">加载中…</div>
+        <div v-else-if="!myShares.length" class="share-empty">还没有分享，勾选文件点「分享」即可生成</div>
+        <div v-for="sh in myShares" :key="sh.id" class="my-share-row">
+          <div class="my-share-main">
+            <div class="my-share-name">{{ sh.name }}</div>
+            <div class="my-share-meta">
+              提取码 {{ sh.code }} · {{ sh.expiresAt ? (sh.expiresAt < Date.now() ? '已过期' : '有效期至 ' + new Date(sh.expiresAt).toLocaleDateString('zh-CN')) : '永久有效' }}
+              · 已下载 {{ sh.downloads || 0 }} 次
+            </div>
+          </div>
+          <button class="btn" @click="copyText(`链接：${sh.url} 提取码：${sh.code}`)">复制</button>
+          <button class="btn btn-danger" @click="deleteShare(sh)">取消分享</button>
+        </div>
+      </div>
+    </Dialog>
+
     <Dialog v-model="showContextMenu">
       <div v-text="focusedItem && (focusedItem.key || focusedItem)" class="contextmenu-filename" @click.stop.prevent></div>
       <ul v-if="typeof focusedItem === 'string'" class="contextmenu-list">
@@ -180,6 +231,13 @@ export default {
     usage: { totalSize: 0, totalCount: 0, folders: {} },
     theme: localStorage.getItem("fd-theme") || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"),
     toast: "",
+    showShareDialog: false,
+    shareDays: 7,
+    shareBusy: false,
+    createdShare: null,
+    showMyShares: false,
+    myShares: [],
+    mySharesLoading: false,
   }),
 
   computed: {
@@ -210,6 +268,10 @@ export default {
     },
     selectedFiles() {
       return this.files.filter((f) => this.selected.has(f.key));
+    },
+    shareTargetName() {
+      const [key] = [...this.selected];
+      return key ? key.replace(/\/$/, "").split("/").pop() : "";
     },
     allSelected() {
       const total = this.filteredFolders.length + this.filteredFiles.length;
@@ -304,6 +366,46 @@ export default {
           document.body.appendChild(a); a.click(); a.remove();
         }, i * 400);
       });
+    },
+    copyText(text) {
+      navigator.clipboard.writeText(text);
+      this.showToast("已复制");
+    },
+    openShareDialog() {
+      this.createdShare = null;
+      this.shareDays = 7;
+      this.showShareDialog = true;
+    },
+    async createShare() {
+      const [key] = [...this.selected];
+      if (!key) return;
+      this.shareBusy = true;
+      try {
+        const r = await axios.post("/api/share/create", { key, expiresDays: this.shareDays });
+        this.createdShare = r.data;
+      } catch (e) {
+        if (e.response && e.response.status === 401) {
+          fetch("/api/write/").then((v) => { if (v.redirected) window.location.href = v.url; }).catch(() => {});
+          this.showToast("请先登录（上传或删除时会弹出登录框）");
+        } else this.showToast("生成失败，请稍后再试");
+      } finally { this.shareBusy = false; }
+    },
+    async openMyShares() {
+      this.showMyShares = true;
+      this.mySharesLoading = true;
+      try {
+        const r = await axios.get("/api/share/list");
+        this.myShares = r.data.shares || [];
+      } catch (e) {
+        this.myShares = [];
+        if (e.response && e.response.status === 401) this.showToast("请先登录（上传或删除时会弹出登录框）");
+      } finally { this.mySharesLoading = false; }
+    },
+    async deleteShare(sh) {
+      if (!window.confirm(`确定取消分享「${sh.name}」吗？链接将立即失效`)) return;
+      await axios.post("/api/share/delete", { id: sh.id });
+      this.myShares = this.myShares.filter((x) => x.id !== sh.id);
+      this.showToast("已取消分享");
     },
     shareSelected() {
       const [key] = [...this.selected];
@@ -744,4 +846,21 @@ export default {
 .toolbar-count { margin-left: auto; color: var(--muted); font-size: 13px; }
 .toolbar-count strong { color: var(--accent); }
 .toast { position: fixed; top: 18px; left: 50%; transform: translateX(-50%); z-index: 100; background: var(--text); color: var(--bg); padding: 10px 18px; border-radius: 10px; font-size: 13.5px; box-shadow: var(--shadow); }
+
+.share-box { padding: 20px 22px; width: min(440px, calc(100vw - 32px)); }
+.share-box h3 { margin: 0 0 16px; font-size: 16px; word-break: break-all; }
+.share-label { display: block; color: var(--muted); font-size: 12.5px; margin: 14px 0 7px; }
+.share-expiry { display: flex; gap: 8px; }
+.share-expiry button { flex: 1; padding: 9px 0; border: 1px solid var(--border); border-radius: 9px; font-size: 13.5px; color: var(--text); }
+.share-expiry button.active { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+.share-create { width: 100%; justify-content: center; margin-top: 20px; padding: 11px 0; }
+.share-row { display: flex; gap: 8px; }
+.share-row input { flex: 1; min-width: 0; border: 1px solid var(--border); border-radius: 9px; padding: 9px 12px; font-size: 13.5px; background: var(--hover); color: var(--text); outline: none; }
+.share-code { letter-spacing: 3px; font-weight: 700; }
+.share-list-box { width: min(560px, calc(100vw - 32px)); max-height: 76vh; overflow-y: auto; }
+.share-empty { color: var(--muted); font-size: 13.5px; padding: 18px 0; text-align: center; }
+.my-share-row { display: flex; align-items: center; gap: 8px; padding: 12px 0; border-top: 1px solid var(--border); }
+.my-share-main { flex: 1; min-width: 0; }
+.my-share-name { font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.my-share-meta { color: var(--muted); font-size: 12px; margin-top: 3px; }
 </style>

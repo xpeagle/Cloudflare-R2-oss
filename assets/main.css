@@ -125,7 +125,7 @@ progress::-moz-progress-bar { background: var(--accent); }
 .dialog-container {
   background: var(--surface) !important; color: var(--text);
   border-radius: 16px !important; box-shadow: var(--shadow);
-  width: min(340px, calc(100vw - 32px));
+  width: auto; max-width: calc(100vw - 24px);
 }
 .contextmenu-filename {
   padding: 16px 18px 10px; font-size: 14px; font-weight: 600;
