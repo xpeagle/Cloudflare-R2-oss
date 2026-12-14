@@ -40,7 +40,7 @@ export async function onRequestGet(context) {
     "Content-Disposition",
     `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`
   );
-  if (obj.range) {
+  if (range && obj.range) {
     headers.set(
       "Content-Range",
       `bytes ${obj.range.offset}-${obj.range.offset + obj.range.length - 1}/${obj.size}`
