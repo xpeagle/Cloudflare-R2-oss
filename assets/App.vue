@@ -1,216 +1,146 @@
 <template>
   <div class="main" @dragenter.prevent @dragover.prevent @drop.prevent="onDrop">
-    <progress
-      v-if="uploadProgress !== null"
-      :value="uploadProgress"
-      max="100"
-    ></progress>
-    <UploadPopup
-      v-model="showUploadPopup"
-      @upload="onUploadClicked"
-      @createFolder="createFolder"
-    ></UploadPopup>
-    <button class="upload-button circle" @click="showUploadPopup = true">
-      <img
-        style="filter: invert(100%)"
-        src="https://cdnjs.cloudflare.com/ajax/libs/material-design-icons/4.0.0/png/file/upload_file/materialicons/36dp/2x/baseline_upload_file_black_36dp.png"
-        alt="Upload"
-        width="36"
-        height="36"
-        @contextmenu.prevent
-      />
-    </button>
-    <header class="app-bar">
+    <progress v-if="uploadProgress !== null" :value="uploadProgress" max="100"></progress>
+    <UploadPopup v-model="showUploadPopup" @upload="onUploadClicked" @createFolder="createFolder"></UploadPopup>
+    <div v-if="toast" class="toast">{{ toast }}</div>
+
+    <header class="topbar">
       <div class="brand">
         <span class="brand-logo">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19a4.5 4.5 0 0 0 .42-8.98 6 6 0 0 0-11.7 1.62A4 4 0 0 0 7 19h10.5z"/></svg>
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19a4.5 4.5 0 0 0 .42-8.98 6 6 0 0 0-11.7 1.62A4 4 0 0 0 7 19h10.5z"/></svg>
         </span>
-        <span class="brand-text"><strong>R2 网盘</strong><small>Cloudflare R2 存储</small></span>
+        <strong>云盘</strong><span class="brand-sub">R2</span>
+      </div>
+      <div class="usage" :title="`共 ${usage.totalCount} 个文件`">
+        <div class="usage-text">
+          <span>{{ formatSize(usage.totalSize) }} / 10 GB</span>
+          <span class="usage-pct">{{ usagePct }}%</span>
+        </div>
+        <div class="usage-bar"><div class="usage-fill" :style="{ width: Math.max(usagePct, 1) + '%' }"></div></div>
       </div>
       <div class="search-box">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
-        <input type="search" v-model="search" placeholder="搜索当前目录文件…" aria-label="Search" />
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+        <input type="search" v-model="search" placeholder="搜索当前目录…" aria-label="Search" />
       </div>
-      <div class="toolbar">
-        <button class="btn btn-ghost" @click="createFolder">新建文件夹</button>
-        <button class="btn btn-primary" @click="showUploadPopup = true">上传文件</button>
-        <button class="btn btn-ghost btn-icon" :title="viewMode === 'list' ? '网格视图' : '列表视图'" @click="viewMode = viewMode === 'list' ? 'grid' : 'list'">
-          <svg v-if="viewMode === 'list'" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
-          <svg v-else viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>
+      <div class="top-actions">
+        <button class="icon-btn" title="刷新" @click="refreshAll">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6"/></svg>
         </button>
-        <div class="menu-button">
-          <button class="btn btn-ghost btn-icon" title="排序与粘贴" @click="showMenu = true">
-            <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
-          </button>
-          <Menu
-            v-model="showMenu"
-            :items="[{ text: '名称A-Z' }, { text: '大小↑' } ,{ text: '大小↓' }, { text: '粘贴' }]"
-            @click="onMenuClick"
-          />
-        </div>
+        <button class="icon-btn" :class="{ active: viewMode === 'list' }" title="列表视图" @click="viewMode = 'list'">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>
+        </button>
+        <button class="icon-btn" :class="{ active: viewMode === 'grid' }" title="网格视图" @click="viewMode = 'grid'">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+        </button>
+        <button class="icon-btn" :title="theme === 'dark' ? '浅色模式' : '深色模式'" @click="toggleTheme">
+          <svg v-if="theme !== 'dark'" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+          <svg v-else viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+        </button>
+        <span class="avatar" title="jevil">J</span>
       </div>
     </header>
-    <div class="sub-bar">
-      <nav class="breadcrumb">
-        <button class="crumb" :class="{ active: !cwd }" @click="cwd = ''">全部文件</button>
-        <template v-for="(crumb, i) in breadcrumbs" :key="crumb.path">
-          <span class="crumb-sep">/</span>
-          <button class="crumb" :class="{ active: i === breadcrumbs.length - 1 }" @click="cwd = crumb.path">{{ crumb.name }}</button>
-        </template>
-      </nav>
-      <span class="stats" v-if="!loading">{{ folders.length }} 个文件夹 · {{ files.length }} 个文件 · {{ formatSize(totalSize) }}</span>
+
+    <nav class="breadcrumb">
+      <button v-if="cwd" class="back-btn" title="返回上级" @click="cwd = cwd.replace(/[^\/]+\/$/, '')">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5m7-7-7 7 7 7"/></svg>
+      </button>
+      <button class="crumb" :class="{ active: !cwd }" @click="cwd = ''">全部文件</button>
+      <template v-for="(crumb, i) in breadcrumbs" :key="crumb.path">
+        <span class="crumb-sep">/</span>
+        <button class="crumb" :class="{ active: i === breadcrumbs.length - 1 }" @click="cwd = crumb.path">{{ crumb.name }}</button>
+      </template>
+    </nav>
+
+    <div class="toolbar">
+      <button class="btn btn-primary" @click="showUploadPopup = true">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4m0 0 4 4m-4-4L8 8"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+        上传
+      </button>
+      <button class="btn" @click="createFolder">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v6m-3-3h6"/></svg>
+        新建文件夹
+      </button>
+      <button class="btn" @click="createFile">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 12v6m-3-3h6"/></svg>
+        新建文件
+      </button>
+      <button class="btn" :disabled="!selectedFiles.length" @click="downloadSelected">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12m0 0 4-4m-4 4-4-4"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+        下载
+      </button>
+      <button class="btn" :disabled="selected.size !== 1" @click="shareSelected">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="6" cy="12" r="2.5"/><circle cx="17" cy="5.5" r="2.5"/><circle cx="17" cy="18.5" r="2.5"/><path d="m8.2 10.8 6.6-4M8.2 13.2l6.6 4"/></svg>
+        分享
+      </button>
+      <button class="btn btn-danger" :disabled="!selected.size" @click="deleteSelected">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2m3 0-1 13a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1L6 7"/></svg>
+        删除
+      </button>
+      <span class="toolbar-count">共 <strong>{{ filteredFolders.length + filteredFiles.length }}</strong> 项</span>
     </div>
-    <div class="list-head" v-if="viewMode === 'list' && (filteredFiles.length || filteredFolders.length)"><span class="lh-name">名称</span><span class="lh-attr">修改时间 / 大小</span><span class="lh-op">操作</span></div>
+
+    <div class="table-head" v-if="viewMode === 'list'">
+      <span class="col-check"><input type="checkbox" :checked="allSelected" @change="toggleSelectAll($event.target.checked)" /></span>
+      <button class="col-name sortable" @click="toggleSort('name')">名称 <span v-if="sortKey === 'name'">{{ sortAsc ? '∧' : '∨' }}</span></button>
+      <button class="col-size sortable" @click="toggleSort('size')">大小 <span v-if="sortKey === 'size'">{{ sortAsc ? '∧' : '∨' }}</span></button>
+      <button class="col-time sortable" @click="toggleSort('time')">修改时间 <span v-if="sortKey === 'time'">{{ sortAsc ? '∧' : '∨' }}</span></button>
+      <span class="col-op">操作</span>
+    </div>
+
     <ul class="file-list" :class="'view-' + viewMode">
-      <li v-if="cwd !== ''">
-        <div
-          tabindex="0"
-          class="file-item"
-          @click="cwd = cwd.replace(/[^\/]+\/$/, '')"
-          @contextmenu.prevent
-        >
-          <div class="file-icon">
-            <img
-              src="https://cdnjs.cloudflare.com/ajax/libs/material-design-icons/4.0.0/png/file/folder/materialicons/36dp/2x/baseline_folder_black_36dp.png"
-              width="36"
-              height="36"
-              alt="Folder"
-            />
-          </div>
-          <span class="file-name">..</span>
+      <li v-for="folder in sortedFolders" :key="folder">
+        <div class="file-item" :class="{ selected: selected.has(folder) }" @click="cwd = folder"
+             @contextmenu.prevent="showContextMenu = true; focusedItem = folder">
+          <span class="col-check" @click.stop><input type="checkbox" :checked="selected.has(folder)" @change="toggleSelect(folder, $event.target.checked)" /></span>
+          <span class="file-icon icon-folder">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+          </span>
+          <span class="file-name" v-text="folder.match(/.*?([^/]*)\/?$/)[1]"></span>
+          <span class="col-size file-attr">{{ folderStat(folder) }}</span>
+          <span class="col-time file-attr">—</span>
+          <span class="col-op op-btn" @click.stop="showContextMenu = true; focusedItem = folder">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
+          </span>
         </div>
       </li>
-      <li v-for="folder in filteredFolders" :key="folder">
-        <div
-          tabindex="0"
-          class="file-item"
-          @click="cwd = folder"
-          @contextmenu.prevent="
-            showContextMenu = true;
-            focusedItem = folder;
-          "
-        >
-          <div class="file-icon">
-            <img
-              src="https://cdnjs.cloudflare.com/ajax/libs/material-design-icons/4.0.0/png/file/folder/materialicons/36dp/2x/baseline_folder_black_36dp.png"
-              width="36"
-              height="36"
-              alt="Folder"
-            />
-          </div>
-          <span
-            class="file-name"
-            v-text="folder.match(/.*?([^/]*)\/?$/)[1]"
-          ></span>
-          <div style="margin-right: 10px;margin-left: auto;"
-            @click.stop="
-              showContextMenu = true;
-              focusedItem = folder;
-            "
-            >
-              <svg viewBox="0 0 24 24" style="height: 30px; width: 30px;"><path fill="currentColor" d="M10.5,12A1.5,1.5 0 0,1 12,10.5A1.5,1.5 0 0,1 13.5,12A1.5,1.5 0 0,1 12,13.5A1.5,1.5 0 0,1 10.5,12M10.5,16.5A1.5,1.5 0 0,1 12,15A1.5,1.5 0 0,1 13.5,16.5A1.5,1.5 0 0,1 12,18A1.5,1.5 0 0,1 10.5,16.5M10.5,7.5A1.5,1.5 0 0,1 12,6A1.5,1.5 0 0,1 13.5,7.5A1.5,1.5 0 0,1 12,9A1.5,1.5 0 0,1 10.5,7.5M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22A10,10 0 0,1 2,12A10,10 0 0,1 12,2M12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20A8,8 0 0,0 20,12A8,8 0 0,0 12,4Z"></path></svg>
-          </div>
-        </div>
-      </li>
-      <li v-for="file in filteredFiles" :key="file.key">
-        <div
-          @click="preview(`/raw/${file.key}`)"
-          @contextmenu.prevent="
-            showContextMenu = true;
-            focusedItem = file;
-          "
-        >
-          <div class="file-item">
-            <MimeIcon
-              :content-type="file.httpMetadata.contentType"
-              :thumbnail="
-                file.customMetadata.thumbnail
-                  ? `/raw/_$flaredrive$/thumbnails/${file.customMetadata.thumbnail}.png`
-                  : null
-              "
-            />
-            <div>
-              <div class="file-name" v-text="file.key.split('/').pop()"></div>
-              <div class="file-attr">
-                <span v-text="new Date(file.uploaded).toLocaleString()"></span>
-                <span v-text="formatSize(file.size)"></span>
-              </div>
-            </div>
-            <div style="margin-right: 10px;margin-left: auto;"
-            @click.stop="
-              showContextMenu = true;
-              focusedItem = file;
-            "
-            >
-              <svg viewBox="0 0 24 24" style="height: 30px; width: 30px;"><path fill="currentColor" d="M10.5,12A1.5,1.5 0 0,1 12,10.5A1.5,1.5 0 0,1 13.5,12A1.5,1.5 0 0,1 12,13.5A1.5,1.5 0 0,1 10.5,12M10.5,16.5A1.5,1.5 0 0,1 12,15A1.5,1.5 0 0,1 13.5,16.5A1.5,1.5 0 0,1 12,18A1.5,1.5 0 0,1 10.5,16.5M10.5,7.5A1.5,1.5 0 0,1 12,6A1.5,1.5 0 0,1 13.5,7.5A1.5,1.5 0 0,1 12,9A1.5,1.5 0 0,1 10.5,7.5M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22A10,10 0 0,1 2,12A10,10 0 0,1 12,2M12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20A8,8 0 0,0 20,12A8,8 0 0,0 12,4Z"></path></svg>
-            </div>
-          </div>
+      <li v-for="file in sortedFiles" :key="file.key">
+        <div class="file-item" :class="{ selected: selected.has(file.key) }" @click="preview(`/raw/${file.key}`)"
+             @contextmenu.prevent="showContextMenu = true; focusedItem = file">
+          <span class="col-check" @click.stop><input type="checkbox" :checked="selected.has(file.key)" @change="toggleSelect(file.key, $event.target.checked)" /></span>
+          <MimeIcon :content-type="file.httpMetadata.contentType"
+            :thumbnail="file.customMetadata.thumbnail ? `/raw/_$flaredrive$/thumbnails/${file.customMetadata.thumbnail}.png` : null" />
+          <span class="file-name" v-text="file.key.split('/').pop()"></span>
+          <span class="col-size file-attr">{{ formatSize(file.size) }}</span>
+          <span class="col-time file-attr">{{ formatTime(file.uploaded) }}</span>
+          <span class="col-op op-btn" @click.stop="showContextMenu = true; focusedItem = file">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
+          </span>
         </div>
       </li>
     </ul>
+
     <div v-if="loading" class="state-box"><span class="spinner"></span><span>加载中…</span></div>
     <div v-else-if="!filteredFiles.length && !filteredFolders.length" class="state-box">
       <svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
       <span>{{ search ? '没有匹配的文件' : '这个文件夹是空的' }}</span>
-      <small v-if="!search">点击「上传文件」或把文件拖到页面上即可上传</small>
+      <small v-if="!search">点击「上传」或把文件拖到页面上即可上传</small>
     </div>
+
     <Dialog v-model="showContextMenu">
-      <div
-        v-text="focusedItem.key || focusedItem"
-        class="contextmenu-filename"
-        @click.stop.prevent
-      ></div>
+      <div v-text="focusedItem && (focusedItem.key || focusedItem)" class="contextmenu-filename" @click.stop.prevent></div>
       <ul v-if="typeof focusedItem === 'string'" class="contextmenu-list">
-        <li>
-          <button @click="copyLink(`/?p=${encodeURIComponent(focusedItem)}`)">
-            <span>复制链接</span>
-          </button>
-        </li>
-        <li>
-          <button @click="moveFile(focusedItem + '_$folder$')">
-            <span>移动</span>
-          </button>
-        </li>
-        <li>
-          <button
-            style="color: red"
-            @click="removeFile(focusedItem + '_$folder$')"
-          >
-            <span>删除</span>
-          </button>
-        </li>
+        <li><button @click="copyLink(`/?p=${encodeURIComponent(focusedItem)}`)"><span>复制链接</span></button></li>
+        <li><button @click="moveFile(focusedItem + '_$folder$')"><span>移动</span></button></li>
+        <li><button style="color: #e5484d" @click="removeFile(focusedItem + '_$folder$')"><span>删除</span></button></li>
       </ul>
-      <ul v-else class="contextmenu-list">
-        <li>
-          <button @click="renameFile(focusedItem.key)">
-            <span>重命名</span>
-          </button>
-        </li>
-        <li>
-          <a :href="`/raw/${focusedItem.key}`" target="_blank" download>
-            <span>下载</span>
-          </a>
-        </li>
-        <li>
-          <button @click="clipboard = focusedItem.key">
-            <span>复制</span>
-          </button>
-        </li>
-        <li>
-          <button @click="moveFile(focusedItem.key)">
-            <span>移动</span>
-          </button>
-        </li>
-        <li>
-          <button @click="copyLink(`/raw/${focusedItem.key}`)">
-            <span>复制链接</span>
-          </button>
-        </li>
-        <li>
-          <button style="color: red" @click="removeFile(focusedItem.key)">
-            <span>删除</span>
-          </button>
-        </li>
+      <ul v-else-if="focusedItem" class="contextmenu-list">
+        <li><button @click="preview(`/raw/${focusedItem.key}`)"><span>打开</span></button></li>
+        <li><a :href="`/raw/${focusedItem.key}`" target="_blank" download><span>下载</span></a></li>
+        <li><button @click="renameFile(focusedItem.key)"><span>重命名</span></button></li>
+        <li><button @click="clipboard = focusedItem.key; showToast('已复制，点「…」菜单粘贴')"><span>复制</span></button></li>
+        <li><button @click="moveFile(focusedItem.key)"><span>移动</span></button></li>
+        <li><button @click="copyLink(`/raw/${focusedItem.key}`)"><span>复制分享链接</span></button></li>
+        <li><button style="color: #e5484d" @click="removeFile(focusedItem.key)"><span>删除</span></button></li>
       </ul>
     </Dialog>
   </div>
@@ -244,6 +174,12 @@ export default {
     uploadProgress: null,
     uploadQueue: [],
     viewMode: localStorage.getItem("fd-view") || "list",
+    selected: new Set(),
+    sortKey: "name",
+    sortAsc: true,
+    usage: { totalSize: 0, totalCount: 0, folders: {} },
+    theme: localStorage.getItem("fd-theme") || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"),
+    toast: "",
   }),
 
   computed: {
@@ -254,6 +190,30 @@ export default {
     },
     totalSize() {
       return this.files.reduce((sum, f) => sum + (f.size || 0), 0);
+    },
+    usagePct() {
+      return Math.min(100, Math.round((this.usage.totalSize / (10 * 1024 ** 3)) * 100));
+    },
+    sortedFolders() {
+      const arr = [...this.filteredFolders];
+      if (this.sortKey === "name") arr.sort((a, b) => a.localeCompare(b) * (this.sortAsc ? 1 : -1));
+      if (this.sortKey === "size") arr.sort((a, b) => (((this.usage.folders[a] || {}).size || 0) - ((this.usage.folders[b] || {}).size || 0)) * (this.sortAsc ? 1 : -1));
+      return arr;
+    },
+    sortedFiles() {
+      const arr = [...this.filteredFiles];
+      const dir = this.sortAsc ? 1 : -1;
+      if (this.sortKey === "name") arr.sort((a, b) => a.key.localeCompare(b.key) * dir);
+      if (this.sortKey === "size") arr.sort((a, b) => (a.size - b.size) * dir);
+      if (this.sortKey === "time") arr.sort((a, b) => (new Date(a.uploaded) - new Date(b.uploaded)) * dir);
+      return arr;
+    },
+    selectedFiles() {
+      return this.files.filter((f) => this.selected.has(f.key));
+    },
+    allSelected() {
+      const total = this.filteredFolders.length + this.filteredFiles.length;
+      return total > 0 && this.selected.size >= total;
     },
     filteredFiles() {
       let files = this.files;
@@ -275,9 +235,90 @@ export default {
   },
 
   methods: {
+    showToast(msg) {
+      this.toast = msg;
+      clearTimeout(this._toastTimer);
+      this._toastTimer = setTimeout(() => (this.toast = ""), 2200);
+    },
     copyLink(link) {
       const url = new URL(link, window.location.origin);
       navigator.clipboard.writeText(url.toString());
+      this.showToast("链接已复制");
+      this.showContextMenu = false;
+    },
+    toggleTheme() {
+      this.theme = this.theme === "dark" ? "light" : "dark";
+    },
+    applyTheme() {
+      document.documentElement.dataset.theme = this.theme;
+      localStorage.setItem("fd-theme", this.theme);
+    },
+    refreshAll() {
+      this.fetchFiles();
+      this.fetchUsage();
+    },
+    fetchUsage() {
+      fetch("/api/usage").then((r) => r.json()).then((u) => { if (u && u.folders) this.usage = u; }).catch(() => {});
+    },
+    folderStat(folder) {
+      const s = this.usage.folders[folder];
+      return s ? `${s.count} 项 · ${this.formatSize(s.size)}` : "—";
+    },
+    formatTime(iso) {
+      const d = new Date(iso), now = new Date();
+      const hm = d.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
+      const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+      const yesterday = new Date(now); yesterday.setDate(now.getDate() - 1);
+      if (sameDay(d, now)) return `今天 ${hm}`;
+      if (sameDay(d, yesterday)) return `昨天 ${hm}`;
+      return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${hm}`;
+    },
+    toggleSort(key) {
+      if (this.sortKey === key) this.sortAsc = !this.sortAsc;
+      else { this.sortKey = key; this.sortAsc = true; }
+    },
+    toggleSelect(key, checked) {
+      checked ? this.selected.add(key) : this.selected.delete(key);
+      this.selected = new Set(this.selected);
+    },
+    toggleSelectAll(checked) {
+      this.selected = checked
+        ? new Set([...this.filteredFolders, ...this.filteredFiles.map((f) => f.key)])
+        : new Set();
+    },
+    async createFile() {
+      const name = window.prompt("请输入文件名（例如 笔记.txt）");
+      if (!name) return;
+      try {
+        await axios.put(`/api/write/items/${this.cwd}${name}`, "");
+        this.refreshAll();
+      } catch (e) {
+        fetch("/api/write/").then((v) => { if (v.redirected) window.location.href = v.url; }).catch(() => {});
+      }
+    },
+    downloadSelected() {
+      this.selectedFiles.forEach((f, i) => {
+        setTimeout(() => {
+          const a = document.createElement("a");
+          a.href = `/raw/${f.key}`; a.download = f.key.split("/").pop();
+          document.body.appendChild(a); a.click(); a.remove();
+        }, i * 400);
+      });
+    },
+    shareSelected() {
+      const [key] = [...this.selected];
+      if (!key) return;
+      this.copyLink(key.endsWith("/") ? `/?p=${encodeURIComponent(key)}` : `/raw/${key}`);
+    },
+    async deleteSelected() {
+      const keys = [...this.selected];
+      if (!keys.length) return;
+      if (!window.confirm(`确定要删除选中的 ${keys.length} 项吗？`)) return;
+      for (const key of keys) {
+        try { await axios.delete(`/api/write/items/${key.endsWith("/") ? key + "_$folder$" : key}`); } catch (e) {}
+      }
+      this.selected = new Set();
+      this.refreshAll();
     },
 
     async copyPaste(source, target) {
@@ -306,6 +347,7 @@ export default {
     },
 
     fetchFiles() {
+      this.selected = new Set();
       this.files = [];
       this.folders = [];
       this.loading = true;
@@ -322,6 +364,7 @@ export default {
           }
           this.folders = files.folders;
           this.loading = false;
+          this.fetchUsage();
         });
     },
 
@@ -627,6 +670,7 @@ export default {
 
   watch: {
     viewMode(v) { localStorage.setItem("fd-view", v); },
+    theme() { this.applyTheme(); },
     cwd: {
       handler() {
         this.fetchFiles();
@@ -646,6 +690,7 @@ export default {
   },
 
   created() {
+    this.applyTheme();
     window.addEventListener("popstate", (ev) => {
       const searchParams = new URL(window.location).searchParams;
       if (searchParams.get("p") !== this.cwd)
@@ -663,30 +708,40 @@ export default {
 </script>
 
 <style>
-.main { max-width: 1080px; margin: 0 auto; padding: 0 16px 96px; }
-.app-bar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 14px 4px; background: var(--bg-blur); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
-.brand { display: flex; align-items: center; gap: 10px; }
-.brand-logo { width: 40px; height: 40px; border-radius: 12px; display: flex; align-items: center; justify-content: center; color: #fff; background: linear-gradient(135deg, #f6821f, #f5a623); box-shadow: 0 4px 14px rgba(246,130,31,.35); }
-.brand-text { display: flex; flex-direction: column; line-height: 1.15; }
-.brand-text strong { font-size: 17px; }
-.brand-text small { color: var(--muted); font-size: 11px; }
-.search-box { flex: 1 1 220px; display: flex; align-items: center; gap: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 0 12px; color: var(--muted); }
+.main { max-width: 1280px; margin: 0 auto; padding: 0 20px 60px; }
+.topbar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 12px 2px; background: var(--bg-blur); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--border); }
+.brand { display: flex; align-items: center; gap: 8px; font-size: 17px; }
+.brand-logo { width: 32px; height: 32px; border-radius: 9px; display: flex; align-items: center; justify-content: center; color: #fff; background: linear-gradient(135deg, #6d6df2, #4f46e5); box-shadow: 0 4px 12px rgba(79,70,229,.35); }
+.brand-sub { color: var(--muted); font-size: 12px; font-weight: 600; }
+.usage { border: 1px solid var(--border); background: var(--surface); border-radius: 10px; padding: 6px 12px 8px; min-width: 190px; }
+.usage-text { display: flex; justify-content: space-between; gap: 16px; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
+.usage-text span:first-child { color: var(--text); font-weight: 600; }
+.usage-bar { height: 5px; border-radius: 3px; background: var(--border); overflow: hidden; }
+.usage-fill { height: 100%; border-radius: 3px; background: linear-gradient(90deg, #6d6df2, #4f46e5); transition: width .4s; }
+.search-box { flex: 1 1 240px; max-width: 520px; margin-left: auto; display: flex; align-items: center; gap: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 0 12px; color: var(--muted); }
 .search-box:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-.search-box input { border: none; outline: none; background: none; color: var(--text); width: 100%; padding: 10px 0; font-size: 14px; }
-.toolbar { display: flex; align-items: center; gap: 8px; margin-left: auto; }
-.btn { border-radius: 10px; padding: 9px 14px; font-size: 14px; font-weight: 500; transition: all .15s; white-space: nowrap; }
-.btn-primary { background: var(--accent); color: #fff; box-shadow: 0 4px 14px rgba(246,130,31,.3); }
-.btn-primary:hover { filter: brightness(1.07); }
-.btn-ghost { background: var(--surface); border: 1px solid var(--border); color: var(--text); }
-.btn-ghost:hover { border-color: var(--accent); color: var(--accent); }
-.btn-icon { padding: 9px 10px; display: flex; }
-.menu-button { display: flex; position: relative; }
-.menu { position: absolute; top: calc(100% + 6px); right: 0; }
-.sub-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 6px 4px 14px; }
-.breadcrumb { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; font-size: 14px; }
-.crumb { padding: 4px 8px; border-radius: 8px; color: var(--muted); font-size: 14px; }
+.search-box input { border: none; outline: none; background: none; color: var(--text); width: 100%; padding: 9px 0; font-size: 13.5px; }
+.top-actions { display: flex; align-items: center; gap: 4px; }
+.icon-btn { width: 34px; height: 34px; border-radius: 9px; display: flex; align-items: center; justify-content: center; color: var(--muted); transition: all .15s; }
+.icon-btn:hover { background: var(--surface); color: var(--text); }
+.icon-btn.active { background: var(--accent-soft); color: var(--accent); }
+.avatar { width: 32px; height: 32px; margin-left: 6px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; color: var(--accent); background: var(--accent-soft); border: 1px solid var(--border); }
+.breadcrumb { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; padding: 14px 2px 4px; }
+.back-btn { display: flex; padding: 5px; border-radius: 8px; color: var(--muted); }
+.back-btn:hover { background: var(--surface); color: var(--text); }
+.crumb { padding: 4px 6px; border-radius: 8px; color: var(--muted); font-size: 15px; }
 .crumb:hover { background: var(--surface); color: var(--text); }
-.crumb.active { color: var(--text); font-weight: 600; }
+.crumb.active { color: var(--text); font-weight: 700; }
 .crumb-sep { color: var(--muted); }
-.stats { color: var(--muted); font-size: 12.5px; }
+.toolbar { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; padding: 12px 2px 14px; border-bottom: 1px solid var(--border); }
+.btn { display: inline-flex; align-items: center; gap: 6px; border-radius: 9px; padding: 8px 14px; font-size: 13.5px; font-weight: 500; background: var(--surface); border: 1px solid var(--border); color: var(--text); transition: all .15s; white-space: nowrap; }
+.btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.btn-primary { background: linear-gradient(135deg, #6d6df2, #4f46e5); border-color: transparent; color: #fff; box-shadow: 0 4px 14px rgba(79,70,229,.3); }
+.btn-primary:hover:not(:disabled) { color: #fff; filter: brightness(1.08); }
+.btn-danger { color: #e5484d; }
+.btn-danger:hover:not(:disabled) { border-color: #e5484d; color: #e5484d; background: rgba(229,72,77,.06); }
+.toolbar-count { margin-left: auto; color: var(--muted); font-size: 13px; }
+.toolbar-count strong { color: var(--accent); }
+.toast { position: fixed; top: 18px; left: 50%; transform: translateX(-50%); z-index: 100; background: var(--text); color: var(--bg); padding: 10px 18px; border-radius: 10px; font-size: 13.5px; box-shadow: var(--shadow); }
 </style>
