@@ -59,7 +59,6 @@ button { background: none; border: none; cursor: pointer; padding: 0; font-famil
 }
 .file-item:hover { background: var(--hover); }
 .file-item > div { min-width: 0; }
-.file-item > div:nth-child(2) { flex: 1; }
 .file-icon {
   width: 42px; height: 42px; flex-shrink: 0;
   display: flex; align-items: center; justify-content: center;
@@ -213,3 +212,5 @@ progress::-moz-progress-bar { background: var(--accent); }
   .usage { display: none; }
   .col-time { width: 92px; }
 }
+
+.file-item .file-icon { flex: 0 0 36px; }
