@@ -108,7 +108,7 @@
         </div>
       </li>
       <li v-for="file in sortedFiles" :key="file.key">
-        <div class="file-item" :class="{ selected: selected.has(file.key) }" @click="preview(`/raw/${file.key}`)"
+        <div class="file-item" :class="{ selected: selected.has(file.key) }" @click="openPreview(file)"
              @contextmenu.prevent="showContextMenu = true; focusedItem = file">
           <span class="col-check" @click.stop><input type="checkbox" :checked="selected.has(file.key)" @change="toggleSelect(file.key, $event.target.checked)" /></span>
           <MimeIcon :content-type="file.httpMetadata.contentType"
@@ -130,6 +130,42 @@
       <small v-if="!search">点击「上传」或把文件拖到页面上即可上传</small>
     </div>
 
+
+
+    <div v-if="previewFile" class="preview-mask" @click.self="closePreview">
+      <div class="preview-box">
+        <div class="preview-head">
+          <span class="preview-name">{{ previewFile.key.split('/').pop() }}</span>
+          <span class="preview-meta">{{ formatSize(previewFile.size) }} · {{ formatTime(previewFile.uploaded) }}</span>
+          <span class="preview-actions">
+            <button class="btn" @click="stepPreview(-1)" :disabled="previewIndex <= 0">上一个</button>
+            <button class="btn" @click="stepPreview(1)" :disabled="previewIndex >= sortedFiles.length - 1">下一个</button>
+            <a class="btn" :href="`/raw/${previewFile.key}`" target="_blank" download>下载</a>
+            <a class="btn" :href="`/raw/${previewFile.key}`" target="_blank">新窗口打开</a>
+            <button class="btn" @click="closePreview">关闭</button>
+          </span>
+        </div>
+        <div class="preview-body">
+          <img v-if="previewKind === 'image'" :src="`/raw/${previewFile.key}`" alt="" />
+          <video v-else-if="previewKind === 'video'" :src="`/raw/${previewFile.key}`" controls autoplay></video>
+          <audio v-else-if="previewKind === 'audio'" :src="`/raw/${previewFile.key}`" controls autoplay></audio>
+          <iframe v-else-if="previewKind === 'pdf'" :src="`/raw/${previewFile.key}`"></iframe>
+          <div v-else-if="previewKind === 'csv'" class="preview-table-wrap">
+            <div v-if="previewLoading" class="state-box"><span class="spinner"></span></div>
+            <table v-else class="preview-table">
+              <tr v-for="(row, i) in previewRows" :key="i">
+                <td v-for="(cell, j) in row" :key="j">{{ cell }}</td>
+              </tr>
+            </table>
+          </div>
+          <pre v-else-if="previewKind === 'text'" class="preview-text">{{ previewLoading ? '加载中…' : previewText }}</pre>
+          <div v-else class="state-box">
+            <span>该文件类型暂不支持在线预览</span>
+            <a class="btn btn-primary" :href="`/raw/${previewFile.key}`" target="_blank" download>下载文件</a>
+          </div>
+        </div>
+      </div>
+    </div>
 
     <Dialog v-model="showShareDialog">
       <div class="share-box">
@@ -185,7 +221,7 @@
         <li><button style="color: #e5484d" @click="removeFile(focusedItem + '_$folder$')"><span>删除</span></button></li>
       </ul>
       <ul v-else-if="focusedItem" class="contextmenu-list">
-        <li><button @click="preview(`/raw/${focusedItem.key}`)"><span>打开</span></button></li>
+        <li><button @click="openPreview(focusedItem); showContextMenu = false"><span>预览</span></button></li>
         <li><a :href="`/raw/${focusedItem.key}`" target="_blank" download><span>下载</span></a></li>
         <li><button @click="renameFile(focusedItem.key)"><span>重命名</span></button></li>
         <li><button @click="clipboard = focusedItem.key; showToast('已复制，点「…」菜单粘贴')"><span>复制</span></button></li>
@@ -238,6 +274,10 @@ export default {
     showMyShares: false,
     myShares: [],
     mySharesLoading: false,
+    previewFile: null,
+    previewText: "",
+    previewRows: [],
+    previewLoading: false,
   }),
 
   computed: {
@@ -268,6 +308,21 @@ export default {
     },
     selectedFiles() {
       return this.files.filter((f) => this.selected.has(f.key));
+    },
+    previewIndex() {
+      return this.previewFile ? this.sortedFiles.findIndex((f) => f.key === this.previewFile.key) : -1;
+    },
+    previewKind() {
+      if (!this.previewFile) return "";
+      const name = this.previewFile.key.toLowerCase();
+      const type = (this.previewFile.httpMetadata && this.previewFile.httpMetadata.contentType) || "";
+      if (type.startsWith("image/") || /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/.test(name)) return "image";
+      if (type.startsWith("video/") || /\.(mp4|webm|mov|m4v)$/.test(name)) return "video";
+      if (type.startsWith("audio/") || /\.(mp3|wav|ogg|flac|m4a)$/.test(name)) return "audio";
+      if (type === "application/pdf" || name.endsWith(".pdf")) return "pdf";
+      if (name.endsWith(".csv")) return "csv";
+      if (type.startsWith("text/") || /\.(txt|md|markdown|json|log|xml|ya?ml|ini|conf|js|ts|css|html?|py|java|c|cpp|sh)$/.test(name)) return "text";
+      return "other";
     },
     shareTargetName() {
       const [key] = [...this.selected];
@@ -524,6 +579,35 @@ export default {
 
     preview(filePath){
       window.open(filePath);
+    },
+    async openPreview(file) {
+      this.previewFile = file;
+      this.previewText = "";
+      this.previewRows = [];
+      const kind = this.previewKind;
+      if (kind === "text" || kind === "csv") {
+        if (file.size > 2 * 1024 * 1024) {
+          this.previewText = "文件较大（" + this.formatSize(file.size) + "），请下载后查看。";
+          return;
+        }
+        this.previewLoading = true;
+        try {
+          const text = await (await fetch(`/raw/${file.key}`)).text();
+          if (kind === "csv") {
+            this.previewRows = text.split(/\r?\n/).filter((l) => l.length).slice(0, 500)
+              .map((line) => line.split(","));
+          } else {
+            this.previewText = text.slice(0, 200000);
+          }
+        } catch (e) {
+          this.previewText = "加载失败，请下载后查看。";
+        } finally { this.previewLoading = false; }
+      }
+    },
+    closePreview() { this.previewFile = null; },
+    stepPreview(dir) {
+      const next = this.sortedFiles[this.previewIndex + dir];
+      if (next) this.openPreview(next);
     },
 
     async pasteFile() {
@@ -793,6 +877,12 @@ export default {
 
   created() {
     this.applyTheme();
+    window.addEventListener("keydown", (e) => {
+      if (!this.previewFile) return;
+      if (e.key === "Escape") this.closePreview();
+      if (e.key === "ArrowLeft") this.stepPreview(-1);
+      if (e.key === "ArrowRight") this.stepPreview(1);
+    });
     window.addEventListener("popstate", (ev) => {
       const searchParams = new URL(window.location).searchParams;
       if (searchParams.get("p") !== this.cwd)
@@ -863,4 +953,20 @@ export default {
 .my-share-main { flex: 1; min-width: 0; }
 .my-share-name { font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .my-share-meta { color: var(--muted); font-size: 12px; margin-top: 3px; }
+
+.preview-mask { position: fixed; inset: 0; z-index: 50; background: rgba(10,14,20,.72); backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; padding: 18px; }
+.preview-box { background: var(--surface); color: var(--text); border-radius: 16px; width: min(980px, 100%); max-height: 92vh; display: flex; flex-direction: column; overflow: hidden; box-shadow: var(--shadow); }
+.preview-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 13px 16px; border-bottom: 1px solid var(--border); }
+.preview-name { font-weight: 600; font-size: 15px; word-break: break-all; }
+.preview-meta { color: var(--muted); font-size: 12.5px; }
+.preview-actions { margin-left: auto; display: flex; gap: 7px; flex-wrap: wrap; }
+.preview-body { overflow: auto; display: flex; align-items: center; justify-content: center; min-height: 240px; background: var(--bg); }
+.preview-body img, .preview-body video { max-width: 100%; max-height: calc(92vh - 70px); display: block; }
+.preview-body audio { width: min(560px, 90%); margin: 60px 0; }
+.preview-body iframe { width: 100%; height: calc(92vh - 70px); border: none; }
+.preview-text { align-self: stretch; width: 100%; margin: 0; padding: 18px 20px; font-size: 13.5px; line-height: 1.65; white-space: pre-wrap; word-break: break-word; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.preview-table-wrap { align-self: stretch; width: 100%; overflow: auto; max-height: calc(92vh - 70px); }
+.preview-table { border-collapse: collapse; font-size: 13px; }
+.preview-table td { border: 1px solid var(--border); padding: 6px 10px; white-space: nowrap; }
+.preview-table tr:first-child td { font-weight: 600; background: var(--accent-soft); }
 </style>
