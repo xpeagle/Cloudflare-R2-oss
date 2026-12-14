@@ -29,6 +29,6 @@ jobs:
       - name: Set admin secret
         env:
           ADMIN_PASSWORD: ${{ secrets.R2OSS_ADMIN_PASSWORD }}
-        run: printf '*' | npx wrangler@4 pages secret put "admin:${ADMIN_PASSWORD}" --project-name cloudflare-r2-oss
+        run: printf '*' | npx wrangler@4 pages secret put "jevil:${ADMIN_PASSWORD}" --project-name cloudflare-r2-oss
       - name: Deploy
         run: npx wrangler@4 pages deploy . --project-name cloudflare-r2-oss --branch main --commit-dirty=true
