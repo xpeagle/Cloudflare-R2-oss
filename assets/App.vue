@@ -20,32 +20,48 @@
         @contextmenu.prevent
       />
     </button>
-    <div class="app-bar">
-      <input type="search" v-model="search" aria-label="Search" />
-      <div class="menu-button">
-        <button class="circle" @click="showMenu = true">
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            viewBox="0 0 448 512"
-            width="24"
-            height="24"
-            title="Menu"
-            style="display: block; margin: 4px"
-          >
-            <!--! Font Awesome Pro 6.2.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license (Commercial License) Copyright 2022 Fonticons, Inc. -->
-            <path
-              d="M120 256c0 30.9-25.1 56-56 56s-56-25.1-56-56s25.1-56 56-56s56 25.1 56 56zm160 0c0 30.9-25.1 56-56 56s-56-25.1-56-56s25.1-56 56-56s56 25.1 56 56zm104 56c-30.9 0-56-25.1-56-56s25.1-56 56-56s56 25.1 56 56s-25.1 56-56 56z"
-            />
-          </svg>
-        </button>
-        <Menu
-          v-model="showMenu"
-          :items="[{ text: '名称A-Z' }, { text: '大小↑' } ,{ text: '大小↓' }, { text: '粘贴' }]"
-          @click="onMenuClick"
-        />
+    <header class="app-bar">
+      <div class="brand">
+        <span class="brand-logo">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19a4.5 4.5 0 0 0 .42-8.98 6 6 0 0 0-11.7 1.62A4 4 0 0 0 7 19h10.5z"/></svg>
+        </span>
+        <span class="brand-text"><strong>R2 网盘</strong><small>Cloudflare R2 存储</small></span>
       </div>
+      <div class="search-box">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+        <input type="search" v-model="search" placeholder="搜索当前目录文件…" aria-label="Search" />
+      </div>
+      <div class="toolbar">
+        <button class="btn btn-ghost" @click="createFolder">新建文件夹</button>
+        <button class="btn btn-primary" @click="showUploadPopup = true">上传文件</button>
+        <button class="btn btn-ghost btn-icon" :title="viewMode === 'list' ? '网格视图' : '列表视图'" @click="viewMode = viewMode === 'list' ? 'grid' : 'list'">
+          <svg v-if="viewMode === 'list'" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+          <svg v-else viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>
+        </button>
+        <div class="menu-button">
+          <button class="btn btn-ghost btn-icon" title="排序与粘贴" @click="showMenu = true">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
+          </button>
+          <Menu
+            v-model="showMenu"
+            :items="[{ text: '名称A-Z' }, { text: '大小↑' } ,{ text: '大小↓' }, { text: '粘贴' }]"
+            @click="onMenuClick"
+          />
+        </div>
+      </div>
+    </header>
+    <div class="sub-bar">
+      <nav class="breadcrumb">
+        <button class="crumb" :class="{ active: !cwd }" @click="cwd = ''">全部文件</button>
+        <template v-for="(crumb, i) in breadcrumbs" :key="crumb.path">
+          <span class="crumb-sep">/</span>
+          <button class="crumb" :class="{ active: i === breadcrumbs.length - 1 }" @click="cwd = crumb.path">{{ crumb.name }}</button>
+        </template>
+      </nav>
+      <span class="stats" v-if="!loading">{{ folders.length }} 个文件夹 · {{ files.length }} 个文件 · {{ formatSize(totalSize) }}</span>
     </div>
-    <ul class="file-list">
+    <div class="list-head" v-if="viewMode === 'list' && (filteredFiles.length || filteredFolders.length)"><span class="lh-name">名称</span><span class="lh-attr">修改时间 / 大小</span><span class="lh-op">操作</span></div>
+    <ul class="file-list" :class="'view-' + viewMode">
       <li v-if="cwd !== ''">
         <div
           tabindex="0"
@@ -132,14 +148,11 @@
         </div>
       </li>
     </ul>
-    <div v-if="loading" style="margin-top: 12px; text-align: center">
-      <span>加载中...</span>
-    </div>
-    <div
-      v-else-if="!filteredFiles.length && !filteredFolders.length"
-      style="margin-top: 12px; text-align: center"
-    >
-      <span>没有文件</span>
+    <div v-if="loading" class="state-box"><span class="spinner"></span><span>加载中…</span></div>
+    <div v-else-if="!filteredFiles.length && !filteredFolders.length" class="state-box">
+      <svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+      <span>{{ search ? '没有匹配的文件' : '这个文件夹是空的' }}</span>
+      <small v-if="!search">点击「上传文件」或把文件拖到页面上即可上传</small>
     </div>
     <Dialog v-model="showContextMenu">
       <div
@@ -230,9 +243,18 @@ export default {
     showUploadPopup: false,
     uploadProgress: null,
     uploadQueue: [],
+    viewMode: localStorage.getItem("fd-view") || "list",
   }),
 
   computed: {
+    breadcrumbs() {
+      if (!this.cwd) return [];
+      const parts = this.cwd.replace(/\/$/, "").split("/");
+      return parts.map((name, i) => ({ name, path: parts.slice(0, i + 1).join("/") + "/" }));
+    },
+    totalSize() {
+      return this.files.reduce((sum, f) => sum + (f.size || 0), 0);
+    },
     filteredFiles() {
       let files = this.files;
       if (this.search) {
@@ -604,6 +626,7 @@ export default {
   },
 
   watch: {
+    viewMode(v) { localStorage.setItem("fd-view", v); },
     cwd: {
       handler() {
         this.fetchFiles();
@@ -640,35 +663,30 @@ export default {
 </script>
 
 <style>
-.main {
-  height: 100%;
-}
-
-.app-bar {
-  position: sticky;
-  top: 0;
-  padding: 8px;
-  background-color: white;
-  display: flex;
-}
-
-.menu-button {
-  display: flex;
-  position: relative;
-  margin-left: 4px;
-}
-
-.menu-button > button {
-  transition: background-color 0.2s ease;
-}
-
-.menu-button > button:hover {
-  background-color: whitesmoke;
-}
-
-.menu {
-  position: absolute;
-  top: 100%;
-  right: 0;
-}
+.main { max-width: 1080px; margin: 0 auto; padding: 0 16px 96px; }
+.app-bar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 14px 4px; background: var(--bg-blur); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+.brand { display: flex; align-items: center; gap: 10px; }
+.brand-logo { width: 40px; height: 40px; border-radius: 12px; display: flex; align-items: center; justify-content: center; color: #fff; background: linear-gradient(135deg, #f6821f, #f5a623); box-shadow: 0 4px 14px rgba(246,130,31,.35); }
+.brand-text { display: flex; flex-direction: column; line-height: 1.15; }
+.brand-text strong { font-size: 17px; }
+.brand-text small { color: var(--muted); font-size: 11px; }
+.search-box { flex: 1 1 220px; display: flex; align-items: center; gap: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 0 12px; color: var(--muted); }
+.search-box:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.search-box input { border: none; outline: none; background: none; color: var(--text); width: 100%; padding: 10px 0; font-size: 14px; }
+.toolbar { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.btn { border-radius: 10px; padding: 9px 14px; font-size: 14px; font-weight: 500; transition: all .15s; white-space: nowrap; }
+.btn-primary { background: var(--accent); color: #fff; box-shadow: 0 4px 14px rgba(246,130,31,.3); }
+.btn-primary:hover { filter: brightness(1.07); }
+.btn-ghost { background: var(--surface); border: 1px solid var(--border); color: var(--text); }
+.btn-ghost:hover { border-color: var(--accent); color: var(--accent); }
+.btn-icon { padding: 9px 10px; display: flex; }
+.menu-button { display: flex; position: relative; }
+.menu { position: absolute; top: calc(100% + 6px); right: 0; }
+.sub-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 6px 4px 14px; }
+.breadcrumb { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; font-size: 14px; }
+.crumb { padding: 4px 8px; border-radius: 8px; color: var(--muted); font-size: 14px; }
+.crumb:hover { background: var(--surface); color: var(--text); }
+.crumb.active { color: var(--text); font-weight: 600; }
+.crumb-sep { color: var(--muted); }
+.stats { color: var(--muted); font-size: 12.5px; }
 </style>

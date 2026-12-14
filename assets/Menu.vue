@@ -49,20 +49,20 @@ const emit = defineEmits(["update:modelValue", "click"]);
 
 .menu-content {
   position: absolute;
-  background-color: white;
+  background-color: var(--surface); color: var(--text); border: 1px solid var(--border); box-shadow: var(--shadow);
   z-index: 2;
-  border-radius: 6px;
-  right: -100%;
+  border-radius: 12px; padding: 6px;
+  right: 0;
   min-width: 128px;
 }
 
 .menu-content li {
-  padding: 10px;
+  padding: 9px 12px; border-radius: 8px; font-size: 14px; white-space: nowrap;
   cursor: pointer;
   transition: background-color 0.2s;
 }
 
 .menu-content li:hover {
-  background-color: rgba(0, 0, 0, 0.1);
+  background-color: var(--hover);
 }
 </style>
