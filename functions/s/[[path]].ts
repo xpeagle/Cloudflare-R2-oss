@@ -91,7 +91,8 @@ function page(id) {
         body: JSON.stringify({ id, code }),
       });
       const d = await r.json().catch(() => ({}));
-      if (r.status === 403) { $("#err").textContent = "提取码不正确，请重新输入"; return; }
+      if (r.status === 429) { $("#err").textContent = "输错次数过多，已锁定，请 " + Math.ceil((d.retryAfter || 600) / 60) + " 分钟后再试"; return; }
+      if (r.status === 403) { $("#err").textContent = "提取码不正确，请重新输入" + (d.remaining ? "（还可尝试 " + d.remaining + " 次）" : ""); return; }
       if (r.status === 410) { $("#err").textContent = "该分享链接已过期"; return; }
       if (!r.ok) { $("#err").textContent = "提取失败，请稍后再试"; return; }
       $("#gate").style.display = "none";
